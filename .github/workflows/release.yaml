@@ -15,6 +15,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Set envvars
+        run: |
+          echo "CHART_VERSION=$(cat helm/minecraft-bedrock-broadcast-relay/Chart.yaml | grep version: | awk '{print $2}')" >> $GITHUB_ENV
+  
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -49,8 +53,8 @@ jobs:
         uses: appany/helm-oci-chart-releaser@d94988c92bed2e09c6113981f15f8bb495d10943 # v0.5.0
         with:
           name: minecraft-bedrock-broadcast-relay
-          repository: jsandas/minecraft-bedrock-broadcast-relay
-          tag: ${{ github.ref_name }}
+          repository: jsandas
+          tag:  ${{ env.CHART_VERSION }}
           path: helm/minecraft-bedrock-broadcast-relay
           registry: ghcr.io
           registry_username: ${{ github.actor }}
