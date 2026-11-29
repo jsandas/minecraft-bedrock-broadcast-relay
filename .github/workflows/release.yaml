@@ -5,12 +5,12 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: read
+
 jobs:
   release:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -45,9 +45,12 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
 
       - name: Chart | Push
-        uses: helm/chart-releaser-action@92c6b97fa9f664492a2592e0d1d80bc6bf378957 # v1.9.0
+        uses: appany/helm-oci-chart-releaser@d94988c92bed2e09c6113981f15f8bb495d10943 # v0.5.0
         with:
-          charts: |
-            helm/minecraft-bedrock-broadcast-relay
-          skip_upload: true
-          oci_registry_url: ghcr.io/jsandas/minecraft-bedrock-broadcast-relay
+          name: minecraft-bedrock-broadcast-relay
+          repository: jsandas/minecraft-bedrock-broadcast-relay
+          tag: ${{ github.ref_name }}
+          path: helm/minecraft-bedrock-broadcast-relay
+          registry: ghcr.io
+          registry_username: ${{ github.actor }}
+          registry_password: ${{ secrets.GITHUB_TOKEN }}
