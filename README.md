@@ -42,7 +42,7 @@ go build -o minecraft-bedrock-broadcast-relay ./cmd/minecraft-bedrock-broadcast-
 ## Usage
 
 ```bash
-.//minecraft-bedrock-broadcast-relay -remote 10.4.10.113:7551
+./minecraft-bedrock-broadcast-relay -remote 10.4.10.113:7551
 ```
 
 | Flag | Env Variable | Default | Description |
