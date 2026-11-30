@@ -7,7 +7,6 @@ import (
 )
 
 // ServerData is the decoded application data of a discovery response (version 7).
-// The relay forwards the raw bytes; this decoder exists for diagnostics only.
 type ServerData struct {
 	Version               uint8
 	ServerName            string
@@ -23,6 +22,55 @@ type ServerData struct {
 	AcceptsSelfSignedAuth bool
 	Nonce                 string
 	ConnectionType        int32
+}
+
+// Marshal encodes d into the binary wire format of a ServerData blob.
+func (d *ServerData) Marshal() []byte {
+	buf := &bytes.Buffer{}
+	buf.WriteByte(d.Version)
+	writeString(buf, d.ServerName)
+	writeVarint32(buf, d.Protocol)
+	writeString(buf, d.GameVersion)
+	writeString(buf, d.LevelName)
+	writeVarint32(buf, d.PlayerCount)
+	writeVarint32(buf, d.MaxPlayerCount)
+	writeVarint32(buf, d.GameType)
+	writeBool(buf, d.EditorWorld)
+	writeBool(buf, d.Hardcore)
+	writeBool(buf, d.AcceptsOnlineAuth)
+	writeBool(buf, d.AcceptsSelfSignedAuth)
+	writeString(buf, d.Nonce)
+	writeVarint32(buf, d.ConnectionType)
+	return buf.Bytes()
+}
+
+func writeVaruint32(buf *bytes.Buffer, v uint32) {
+	for v >= 0x80 {
+		buf.WriteByte(byte(v&0x7f) | 0x80)
+		v >>= 7
+	}
+	buf.WriteByte(byte(v))
+}
+
+func writeVarint32(buf *bytes.Buffer, v int32) {
+	u := uint32(v) << 1 //nolint:gosec // standard zigzag encoding
+	if v < 0 {
+		u = ^u
+	}
+	writeVaruint32(buf, u)
+}
+
+func writeString(buf *bytes.Buffer, s string) {
+	writeVaruint32(buf, uint32(len(s))) //nolint:gosec // bounded by server data size
+	buf.WriteString(s)
+}
+
+func writeBool(buf *bytes.Buffer, b bool) {
+	if b {
+		buf.WriteByte(1)
+	} else {
+		buf.WriteByte(0)
+	}
 }
 
 // ParseServerData decodes a ServerData blob.
