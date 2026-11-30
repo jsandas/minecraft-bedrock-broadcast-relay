@@ -35,6 +35,10 @@ jobs:
         with:
           images: |
             ghcr.io/jsandas/minecraft-bedrock-broadcast-relay
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
 
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
