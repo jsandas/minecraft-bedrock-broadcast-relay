@@ -195,20 +195,35 @@ func (r *relay) handleResponse(from *net.UDPAddr, pk *nethernet.Packet) {
 		return // only trust responses from the configured backend
 	}
 
+	appData := pk.ApplicationData
+	var serverData *nethernet.ServerData
+	if sd, err := nethernet.ParseServerData(appData); err != nil {
+		log.Printf("[NetherNet] Could not decode server data: %v (hex %x)", err, appData)
+	} else {
+		serverData = sd
+		// Bedrock Dedicated Server (BDS) emits false for both AcceptsOnlineAuth and AcceptsSelfSignedAuth.
+		// When both are false, the Bedrock client cannot authenticate and fast-fails immediately on join
+		// with error "Boat" ("Blocks from the client and server do not match").
+		// Ensure auth flags are enabled so clients can connect via LAN discovery.
+		if !sd.AcceptsOnlineAuth || !sd.AcceptsSelfSignedAuth {
+			sd.AcceptsOnlineAuth = true
+			sd.AcceptsSelfSignedAuth = true
+			appData = sd.Marshal()
+		}
+	}
+
 	r.backend.Lock()
 	wasOnline := r.backend.online
-	r.backend.data = pk.ApplicationData
+	r.backend.data = appData
 	r.backend.id = pk.SenderID
 	r.backend.lastSeen = time.Now()
 	r.backend.online = true
 	r.backend.Unlock()
 
 	if !wasOnline {
-		log.Printf("[NetherNet] Backend %s online (network ID %d, %d bytes of server data)", from, pk.SenderID, len(pk.ApplicationData))
-		if sd, err := nethernet.ParseServerData(pk.ApplicationData); err != nil {
-			log.Printf("[NetherNet] Could not decode server data: %v (hex %x)", err, pk.ApplicationData)
-		} else {
-			log.Printf("[NetherNet] Server data: %+v", *sd)
+		log.Printf("[NetherNet] Backend %s online (network ID %d, %d bytes of server data)", from, pk.SenderID, len(appData))
+		if serverData != nil {
+			log.Printf("[NetherNet] Server data: %+v", *serverData)
 		}
 	}
 }
