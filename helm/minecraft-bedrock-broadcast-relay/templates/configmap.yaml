@@ -1,0 +1,21 @@
+{{- if .Values.relayConfig.servers }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "minecraft-bedrock-broadcast-relay.fullname" . }}
+  labels:
+    {{- include "minecraft-bedrock-broadcast-relay.labels" . | nindent 4 }}
+data:
+  relay.yaml: |
+    {{- with .Values.relayConfig.listenAddr }}
+    listenAddr: {{ . | quote }}
+    {{- end }}
+    {{- with .Values.relayConfig.pingInterval }}
+    pingInterval: {{ . | quote }}
+    {{- end }}
+    {{- with .Values.relayConfig.ttl }}
+    ttl: {{ . | quote }}
+    {{- end }}
+    servers:
+      {{- toYaml .Values.relayConfig.servers | nindent 6 }}
+{{- end }}
