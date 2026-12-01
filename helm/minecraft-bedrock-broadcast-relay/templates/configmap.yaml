@@ -7,15 +7,15 @@ metadata:
     {{- include "minecraft-bedrock-broadcast-relay.labels" . | nindent 4 }}
 data:
   relay.yaml: |
-    {{- with .Values.relayConfig.listenAddr }}
+    {{ with .Values.relayConfig.listenAddr }}
     listenAddr: {{ . | quote }}
-    {{- end }}
-    {{- with .Values.relayConfig.pingInterval }}
+    {{ end }}
+    {{ with .Values.relayConfig.pingInterval }}
     pingInterval: {{ . | quote }}
-    {{- end }}
-    {{- with .Values.relayConfig.ttl }}
+    {{ end }}
+    {{ with .Values.relayConfig.ttl }}
     ttl: {{ . | quote }}
-    {{- end }}
+    {{ end }}
     servers:
-      {{- toYaml .Values.relayConfig.servers | nindent 6 }}
+      {{ toYaml .Values.relayConfig.servers | nindent 6 }}
 {{- end }}
