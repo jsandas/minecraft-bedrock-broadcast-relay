@@ -40,6 +40,11 @@ spec:
           {{- end }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if .Values.relayConfig.servers }}
+          args:
+            - -config
+            - /config/relay.yaml
+          {{- else }}
           env:
             - name: NN_REMOTE_ADDR
               value: {{ .Values.relayConfig.remoteAddr | quote }}
@@ -47,10 +52,17 @@ spec:
               value: {{ .Values.relayConfig.listenAddr | quote }}
             - name: NN_PUBLIC_IP
               value: {{ .Values.relayConfig.publicIp | quote }}
+          {{- end }}
           ports:
             - name: relay
               containerPort: {{ .Values.service.port }}
               protocol: UDP
+          {{- if .Values.relayConfig.servers }}
+          volumeMounts:
+            - name: relay-config
+              mountPath: /config
+              readOnly: true
+          {{- end }}
           {{- with .Values.livenessProbe }}
           livenessProbe:
             {{- toYaml . | nindent 12 }}
@@ -63,6 +75,12 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+      {{- if .Values.relayConfig.servers }}
+      volumes:
+        - name: relay-config
+          configMap:
+            name: {{ include "minecraft-bedrock-broadcast-relay.fullname" . }}
+      {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

@@ -1,0 +1,11 @@
+listenAddr: "0.0.0.0:7551"
+pingInterval: 5s
+ttl: 15s
+
+servers:
+  - name: survival
+    remoteAddr: "10.4.10.130:7551"
+    publicIp: "10.4.10.130"
+  - name: creative
+    remoteAddr: "10.4.10.140:7551"
+    publicIp: "10.4.10.140"
