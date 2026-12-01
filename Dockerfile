@@ -1,4 +1,4 @@
-FROM golang:1.27.3@sha256:2920bb124f1a2e12a1d39f0cab756ae0068441ee1da7655dec7f5e374944095b AS builder
+FROM golang:1.27.3@sha256:e519d3b0a5b285e5aa53ab9eef02bc6bbb9cb04608389b743a136a9ce75f0d1e AS builder
 
 ARG VERSION=main
 ARG COMMIT_SHA=none
@@ -14,7 +14,7 @@ RUN go build -ldflags "-s -w \
     -X 'main.BuildTime=${BUILD_TIME}'" \
     -o minecraft-bedrock-broadcast-relay ./cmd/minecraft-bedrock-broadcast-relay
 
-FROM gcr.io/distroless/base-debian13:nonroot@sha256:f9518b74815721f537a7458cc693b4406208c04fce23bbffab511516117f34fd
+FROM gcr.io/distroless/base-debian13:nonroot@sha256:7088bf1cdc94a65af4e0d5ad94518ed489a372dec1ece38ff4411c6c15fb5864
 
 COPY --from=builder /go/src/minecraft-bedrock-broadcast-relay /minecraft-bedrock-broadcast-relay
 
