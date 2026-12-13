@@ -208,6 +208,10 @@ func runNetherNet(cfg Config) {
 			r.handleResponse(from, pk)
 		case nethernet.IDMessage:
 			r.handleMessage(from, pk)
+		case nethernet.IDReliable:
+			r.handleReliable(from, pk)
+		case nethernet.IDAck:
+			r.handleAcknowledgement(from, pk)
 		}
 	}
 }
@@ -246,7 +250,7 @@ func (r *relay) handleRequest(from *net.UDPAddr) {
 		if fresh && len(data) > 0 {
 			// Answer as the backend (same network ID) so clients address later
 			// signaling messages to the ID they discovered.
-			r.send(from, &nethernet.Packet{ID: nethernet.IDResponse, SenderID: id, ApplicationData: data})
+			r.send(from, &nethernet.Packet{ID: nethernet.IDResponse, SenderID: id, Version: 1, ApplicationData: data})
 		}
 	}
 }
@@ -307,6 +311,80 @@ func (r *relay) handleMessage(from *net.UDPAddr, pk *nethernet.Packet) {
 		return
 	}
 	r.handleClientMessage(from, pk, kind)
+}
+
+// handleReliable forwards a version 1 reliable signaling packet and the embedded
+// MessagePacket. The relay unwraps only for routing metadata; the packet is
+// otherwise relayed intact so the recipient can acknowledge its nonce and sequence.
+func (r *relay) handleReliable(from *net.UDPAddr, pk *nethernet.Packet) {
+	if backend, configured := r.backendForAddr(from); configured {
+		if backend == nil {
+			return
+		}
+		backend.RLock()
+		c := backend.clients[pk.ReliableID]
+		backend.RUnlock()
+		if c == nil {
+			log.Printf("[NetherNet] Backend %q reliable message for unknown client %d dropped", backend.name, pk.ReliableID)
+			return
+		}
+		r.send(c.addr, pk)
+		return
+	}
+
+	var target *nnBackend
+	for _, backend := range r.backends {
+		backend.RLock()
+		matches := backend.online &&
+			time.Since(backend.lastSeen) <= r.cfg.NNTTL &&
+			backend.addr != nil &&
+			backend.id == pk.ReliableID
+		backend.RUnlock()
+		if matches {
+			target = backend
+			break
+		}
+	}
+	if target == nil {
+		return
+	}
+
+	target.Lock()
+	target.clients[pk.SenderID] = &client{addr: from, last: time.Now()}
+	backendAddr := target.addr
+	target.Unlock()
+	r.send(backendAddr, pk)
+}
+
+// handleAcknowledgement routes reliable packet acknowledgements to the network
+// ID recorded in RecipientID/ReliableID.
+func (r *relay) handleAcknowledgement(from *net.UDPAddr, pk *nethernet.Packet) {
+	if backend, configured := r.backendForAddr(from); configured {
+		if backend == nil {
+			return
+		}
+		backend.RLock()
+		c := backend.clients[pk.ReliableID]
+		backend.RUnlock()
+		if c != nil {
+			r.send(c.addr, pk)
+		}
+		return
+	}
+
+	for _, backend := range r.backends {
+		backend.RLock()
+		matches := backend.online &&
+			time.Since(backend.lastSeen) <= r.cfg.NNTTL &&
+			backend.addr != nil &&
+			backend.id == pk.ReliableID
+		backendAddr := backend.addr
+		backend.RUnlock()
+		if matches {
+			r.send(backendAddr, pk)
+			return
+		}
+	}
 }
 
 // handleBackendMessage routes a signaling message from the backend to the

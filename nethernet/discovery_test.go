@@ -13,6 +13,8 @@ func TestRoundTrip(t *testing.T) {
 		{ID: IDRequest, SenderID: 42},
 		{ID: IDResponse, SenderID: 7, ApplicationData: []byte{0x07, 0x01, 0xff, 0x00}},
 		{ID: IDMessage, SenderID: 1, RecipientID: 2, Data: "CONNECTREQUEST 123 v=0"},
+		{ID: IDReliable, SenderID: 1, Version: 1, ReliableID: 2, Nonce: 3, Sequence: 4, RecipientID: 2, Data: "CONNECTREQUEST 123 v=0"},
+		{ID: IDAck, SenderID: 2, Version: 1, ReliableID: 1, Nonce: 3, Sequence: 4},
 	} {
 		out, err := Unmarshal(Marshal(in))
 		if err != nil {
@@ -21,6 +23,9 @@ func TestRoundTrip(t *testing.T) {
 		if out.ID != in.ID || out.SenderID != in.SenderID || out.RecipientID != in.RecipientID ||
 			out.Data != in.Data || !bytes.Equal(out.ApplicationData, in.ApplicationData) {
 			t.Errorf("round trip mismatch: got %+v want %+v", out, in)
+		}
+		if out.ReliableID != in.ReliableID || out.Nonce != in.Nonce || out.Sequence != in.Sequence {
+			t.Errorf("reliable/ack round trip mismatch: got %+v want %+v", out, in)
 		}
 	}
 }

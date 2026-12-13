@@ -23,11 +23,13 @@ const (
 	IDRequest  uint16 = 0
 	IDResponse uint16 = 1
 	IDMessage  uint16 = 2
+	IDReliable uint16 = 3
+	IDAck      uint16 = 4
 )
 
 const (
 	checksumLen = sha256.Size
-	headerLen   = 2 + 8 + 8 // packet ID, sender ID, padding
+	headerLen   = 2 + 8 + 8 // packet ID, sender ID, version/padding
 	maxLen      = 1<<16 - 1
 )
 
@@ -38,6 +40,7 @@ var key = sha256.Sum256(binary.LittleEndian.AppendUint64(nil, 0xdeadbeef))
 type Packet struct {
 	ID       uint16
 	SenderID uint64
+	Version  uint64
 
 	// ApplicationData is the decoded ServerData blob (IDResponse only).
 	ApplicationData []byte
@@ -45,6 +48,11 @@ type Packet struct {
 	// RecipientID and Data are set for IDMessage only.
 	RecipientID uint64
 	Data        string
+
+	// ReliableID, Nonce and Sequence are set for IDReliable and IDAck.
+	ReliableID uint64
+	Nonce      uint64
+	Sequence   uint64
 }
 
 // Marshal encodes and encrypts p. The checksum is an HMAC-SHA256 over the plaintext payload.
@@ -52,7 +60,7 @@ func Marshal(p *Packet) []byte {
 	body := &bytes.Buffer{}
 	_ = binary.Write(body, binary.LittleEndian, p.ID)
 	_ = binary.Write(body, binary.LittleEndian, p.SenderID)
-	body.Write(make([]byte, 8))
+	_ = binary.Write(body, binary.LittleEndian, p.Version)
 
 	switch p.ID {
 	case IDResponse:
@@ -63,6 +71,21 @@ func Marshal(p *Packet) []byte {
 		_ = binary.Write(body, binary.LittleEndian, p.RecipientID)
 		_ = binary.Write(body, binary.LittleEndian, uint32(len(p.Data))) //nolint:gosec // bounded by UDP size
 		body.WriteString(p.Data)
+	case IDReliable:
+		_ = binary.Write(body, binary.LittleEndian, p.ReliableID)
+		_ = binary.Write(body, binary.LittleEndian, p.Nonce)
+		_ = binary.Write(body, binary.LittleEndian, p.Sequence)
+		body.Write(marshalPayload(&Packet{
+			ID:          IDMessage,
+			SenderID:    p.SenderID,
+			Version:     p.Version,
+			RecipientID: p.RecipientID,
+			Data:        p.Data,
+		}))
+	case IDAck:
+		_ = binary.Write(body, binary.LittleEndian, p.ReliableID)
+		_ = binary.Write(body, binary.LittleEndian, p.Nonce)
+		_ = binary.Write(body, binary.LittleEndian, p.Sequence)
 	}
 
 	// The length prefix counts the whole decrypted payload, including itself.
@@ -96,6 +119,7 @@ func Unmarshal(b []byte) (*Packet, error) {
 	p := &Packet{
 		ID:       binary.LittleEndian.Uint16(r[0:2]),
 		SenderID: binary.LittleEndian.Uint64(r[2:10]),
+		Version:  binary.LittleEndian.Uint64(r[10:18]),
 	}
 	r = r[headerLen:]
 
@@ -123,9 +147,101 @@ func Unmarshal(b []byte) (*Packet, error) {
 		// Vanilla may write more data than the length prefix declares, with the
 		// rest of the signal continuing right after the declared range.
 		p.Data = string(raw) + string(r)
+	case IDReliable:
+		if len(r) < 24 {
+			return nil, errors.New("reliable: short")
+		}
+		p.ReliableID = binary.LittleEndian.Uint64(r[:8])
+		p.Nonce = binary.LittleEndian.Uint64(r[8:16])
+		p.Sequence = binary.LittleEndian.Uint64(r[16:24])
+		r = r[24:]
+
+		nested, err := readPayload(r)
+		if err != nil {
+			return nil, fmt.Errorf("reliable: nested packet: %w", err)
+		}
+		if nested.ID != IDMessage {
+			return nil, fmt.Errorf("reliable: unexpected nested packet ID %d", nested.ID)
+		}
+		p.RecipientID = nested.RecipientID
+		p.Data = nested.Data
+		p.SenderID = nested.SenderID
+		p.Version = nested.Version
+	case IDAck:
+		if len(r) < 24 {
+			return nil, errors.New("acknowledgement: short")
+		}
+		p.ReliableID = binary.LittleEndian.Uint64(r[:8])
+		p.Nonce = binary.LittleEndian.Uint64(r[8:16])
+		p.Sequence = binary.LittleEndian.Uint64(r[16:24])
 	default:
 		return nil, fmt.Errorf("unknown packet ID %d", p.ID)
 	}
+	return p, nil
+}
+
+// marshalPayload encodes a packet without encryption, including nested payloads.
+func marshalPayload(p *Packet) []byte {
+	body := &bytes.Buffer{}
+	_ = binary.Write(body, binary.LittleEndian, p.ID)
+	_ = binary.Write(body, binary.LittleEndian, p.SenderID)
+	_ = binary.Write(body, binary.LittleEndian, p.Version)
+
+	switch p.ID {
+	case IDMessage:
+		_ = binary.Write(body, binary.LittleEndian, p.RecipientID)
+		declared := len(p.Data)
+		if declared > 1140 {
+			declared = 1140
+		}
+		_ = binary.Write(body, binary.LittleEndian, uint32(declared)) //nolint:gosec // bounded by UDP size
+		body.WriteString(p.Data)
+	}
+
+	length := body.Len() + 2
+	if p.ID == IDMessage {
+		length = 32
+		declared := len(p.Data)
+		if declared > 1140 {
+			declared = 1140
+		}
+		length += declared
+	}
+	return append(binary.LittleEndian.AppendUint16(nil, uint16(length)), body.Bytes()...)
+}
+
+// readPayload decodes the length-prefixed header and body of a nested packet.
+func readPayload(payload []byte) (*Packet, error) {
+	if len(payload) < 2 {
+		return nil, errors.New("short payload")
+	}
+	declared := int(binary.LittleEndian.Uint16(payload[:2]))
+	if len(payload) < declared {
+		return nil, fmt.Errorf("payload length %d is less than declared %d", len(payload), declared)
+	}
+	r := payload[2:]
+	if len(r) < headerLen {
+		return nil, errors.New("payload: short header")
+	}
+	p := &Packet{
+		ID:       binary.LittleEndian.Uint16(r[:2]),
+		SenderID: binary.LittleEndian.Uint64(r[2:10]),
+		Version:  binary.LittleEndian.Uint64(r[10:18]),
+	}
+	r = r[headerLen:]
+	if p.ID != IDMessage {
+		return nil, fmt.Errorf("unexpected nested packet ID %d", p.ID)
+	}
+	if len(r) < 8 {
+		return nil, errors.New("nested message: short")
+	}
+	p.RecipientID = binary.LittleEndian.Uint64(r[:8])
+	r = r[8:]
+	raw, err := readBlob(&r)
+	if err != nil {
+		return nil, fmt.Errorf("nested message: %w", err)
+	}
+	p.Data = string(raw) + string(r)
 	return p, nil
 }
 
